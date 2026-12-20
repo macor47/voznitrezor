@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vozni trezor</title>
+  <meta name="description" content="Privatni lokalni dnevnik potrošnje goriva, ruta i troškova vozila.">
+  <meta name="theme-color" content="#161d26" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vozni trezor">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://router.project-osrm.org https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://*.tile.openstreetmap.org; worker-src 'self'; manifest-src 'self';">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Preskoči na sadržaj</a>
+
+  <!-- Install PWA prompt bar -->
+  <div id="install-banner" class="install-banner" role="region" aria-label="Instalacija aplikacije" hidden>
+    <div class="install-banner-inner">
+      <div class="install-banner-copy">
+        <img src="./icons/icon-192.png" alt="" width="36" height="36" class="install-icon">
+        <div>
+          <strong>Instaliraj kao aplikaciju</strong>
+          <p id="install-banner-text">Pokreći bez adresne trake preglednika, brže i potpuno offline.</p>
+        </div>
+      </div>
+      <div class="install-banner-actions">
+        <button type="button" id="btn-install-pwa" class="btn btn-amber btn-sm">Instaliraj</button>
+        <button type="button" id="btn-dismiss-install" class="btn btn-ghost btn-sm" aria-label="Zatvori obavijest za instalaciju">Kasnije</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lock / First-time Setup Screen (completely neutral) -->
+  <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title">
+    <div class="auth-panel">
+      <div class="auth-brand">
+        <img src="./icons/icon.svg" alt="Vozni trezor" width="44" height="44" class="brand-logo">
+        <div>
+          <span class="brand-name">Vozni trezor</span>
+          <span class="brand-sub">Privatna lokalna evidencija</span>
+        </div>
+      </div>
+
+      <h1 id="auth-title">Postavi svoju šifru</h1>
+      <p id="auth-desc" class="auth-desc">
+        Svi podaci o vozilu, rutama, gorivu i troškovima spremaju se isključivo na ovom uređaju i enkriptirani su AES-256 ključem. Ništa ne postoji na serveru ni repozitoriju.
+      </p>
+
+      <div id="crypto-warning" class="inline-alert inline-alert-danger" role="alert" hidden>
+        Preglednik blokira Web Crypto API na ovoj adresi. Otvori aplikaciju putem HTTPS-a ili <code>localhost</code>.
+      </div>
+
+      <form id="auth-form" method="POST" novalidate>
+        <div class="field">
+          <label for="auth-password">Šifra ili PIN <span aria-hidden="true">*</span></label>
+          <div class="password-wrap">
+            <input id="auth-password" name="password" type="password" autocomplete="new-password" minlength="4" required enterkeyhint="next" aria-describedby="auth-pw-hint auth-error">
+            <button type="button" id="toggle-auth-pw" class="pw-toggle" aria-pressed="false" aria-label="Prikaži šifru">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <span id="auth-pw-hint" class="field-hint">Najmanje 4 znaka. Nikad se ne sprema u čistom tekstu.</span>
+        </div>
+
+        <div class="field" id="auth-confirm-group">
+          <label for="auth-password-confirm">Ponovi šifru <span aria-hidden="true">*</span></label>
+          <input id="auth-password-confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="4" enterkeyhint="done">
+        </div>
+
+        <p id="auth-error" class="field-error" role="alert" aria-live="polite" hidden></p>
+
+        <button type="submit" id="auth-submit" class="btn btn-primary btn-full">Kreiraj trezor i otvori</button>
+      </form>
+
+      <div class="auth-meta">
+        <div class="auth-privacy-row">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span>PBKDF2-SHA256 + AES-GCM-256 lokalno</span>
+        </div>
+        <button type="button" id="btn-auth-import" class="link-btn">Uvezi enkriptiranu kopiju (.json)</button>
+        <input type="file" id="auth-import-file" accept="application/json,.json" hidden>
+        <button type="button" id="btn-auth-reset" class="link-btn link-danger" hidden>Zaboravio sam šifru — obriši lokalne podatke</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Authenticated App Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Glavna navigacija">
+      <div class="sidebar-brand">
+        <img src="./icons/icon.svg" alt="" width="34" height="34" class="brand-logo">
+        <div class="brand-text-clip">
+          <span class="brand-name" id="sidebar-car-name">Moje vozilo</span>
+          <span class="brand-sub" id="sidebar-engine">60 L spremnik</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Sekcije aplikacije">
+        <button type="button" class="nav-item is-active" data-view="overview" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Pregled</span>
+        </button>
+        <button type="button" class="nav-item" data-view="map">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18 3 21V6l6-3 6 3 6-3v15l-6 3-6-3Z"/><path d="M9 3v15M15 6v15"/></svg>
+          <span>Karta i rute</span>
+        </button>
+        <button type="button" class="nav-item" data-view="fuel">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M2 21h15"/><path d="M15 9h2a2 2 0 0 1 2 2v5a2 2 0 1 0 4 0V9l-3-3"/><path d="M7 7h5v4H7z"/></svg>
+          <span>Troškovi</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span>Postavke</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="side-tank">
+          <div class="side-tank-top">
+            <span>Spremnik</span>
+            <strong id="side-tank-pct">—</strong>
+          </div>
+          <div class="tank-track" role="progressbar" aria-label="Procjena razine goriva" id="side-tank-bar-wrap" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <div class="tank-fill" id="side-tank-fill"></div>
+          </div>
+          <div class="side-tank-meta" id="side-tank-range">— km dometa</div>
+        </div>
+        <button type="button" id="btn-install-sidebar" class="btn btn-amber btn-sm btn-full" hidden>Instaliraj aplikaciju</button>
+        <button type="button" id="btn-lock-app" class="btn btn-sidebar-ghost btn-sm btn-full">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span>Zaključaj</span>
+        </button>
+      </div>
+    </aside>
+
+    <header class="mobile-header">
+      <div class="mobile-brand">
+        <img src="./icons/icon.svg" alt="" width="28" height="28" class="brand-logo">
+        <span id="mobile-title">Pregled</span>
+      </div>
+      <div class="mobile-header-actions">
+        <span class="status-dot" title="Podaci su lokalno enkriptirani"></span>
+        <button type="button" id="btn-lock-mobile" class="icon-btn" aria-label="Zaključaj aplikaciju">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content">
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="view-overview" class="view is-active" aria-labelledby="heading-overview">
+        <header class="view-header">
+          <div>
+            <h1 id="heading-overview">Pregled potrošnje</h1>
+            <p class="view-subtitle" id="overview-subtitle">Moje vozilo</p>
+          </div>
+          <div class="header-actions">
+            <fieldset class="segmented" aria-label="Vremenski period">
+              <legend class="visually-hidden">Period pregleda</legend>
+              <label><input type="radio" name="overview-period" value="week"><span>Tjedno</span></label>
+              <label><input type="radio" name="overview-period" value="month" checked><span>Mjesečno</span></label>
+              <label><input type="radio" name="overview-period" value="year"><span>Godišnje</span></label>
+            </fieldset>
+            <button type="button" class="btn btn-amber" id="btn-quick-refuel-open">Novo točenje</button>
+          </div>
+        </header>
+
+        <!-- Empty profile onboarding banner (shown only when user has 0 routes) -->
+        <div id="onboarding-banner" class="panel onboarding-banner" hidden>
+          <div>
+            <h2>Uvezi svoj privatni profil ili dodaj prvu rutu</h2>
+            <p>Podaci o vozilu i rutama nisu ugrađeni u javni kod radi privatnosti. Uvezi svoju lokalnu datoteku profila i odmah će se enkriptirati u ovaj trezor.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" id="btn-onboarding-import" class="btn btn-amber">Uvezi lokalni profil (.json)</button>
+            <button type="button" class="btn btn-ghost" data-goto="map">Dodaj rutu ručno</button>
+          </div>
+        </div>
+
+        <!-- Primary KPI Row -->
+        <div class="kpi-strip" role="region" aria-label="Ključni podaci">
+          <div class="kpi-cell">
+            <span class="kpi-label">Prosječna potrošnja</span>
+            <div class="kpi-value"><span id="kpi-avg-l100">6,0</span> <span class="kpi-unit">L/100 km</span></div>
+            <span class="kpi-note" id="kpi-avg-note">Procjena · unesi 2 puna tanka</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label" id="kpi-period-label">Ovaj mjesec ukupno</span>
+            <div class="kpi-value"><span id="kpi-period-eur">0,00</span> <span class="kpi-unit">€</span></div>
+            <span class="kpi-note" id="kpi-period-note">0 € gorivo · 0 € pranje i ostalo</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Pranje i ostali troškovi</span>
+            <div class="kpi-value"><span id="kpi-expense-eur">0,00</span> <span class="kpi-unit">€</span></div>
+            <span class="kpi-note" id="kpi-expense-note">Pranje: 0,00 € u ovom periodu</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Procjena u tanku</span>
+            <div class="kpi-value"><span id="kpi-tank-liters">30,0</span> <span class="kpi-unit" id="kpi-tank-cap">/ 60 L</span></div>
+            <div class="tank-inline-bar"><div class="tank-inline-fill" id="kpi-tank-fill"></div></div>
+            <span class="kpi-note" id="kpi-tank-note">~500 km dometa</span>
+          </div>
+        </div>
+
+        <!-- Secondary concise status row (last refuel + cost per km) -->
+        <div class="status-strip" role="region" aria-label="Zadnje točenje i cijena po kilometru">
+          <div class="status-item">
+            <span class="status-label">Zadnje točenje</span>
+            <strong id="kpi-last-summary">Nema zapisa — upiši prvo točenje</strong>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Trošak po kilometru</span>
+            <strong id="kpi-cost-per-km">—</strong>
+          </div>
+          <div class="status-item status-action">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-quick-wash">Brzo pranje +5 €</button>
+          </div>
+        </div>
+
+        <!-- Smart Route Recommendation Band (round-trip default!) -->
+        <div id="advisor-panel" class="panel advisor-panel" role="region" aria-labelledby="advisor-heading" hidden>
+          <div class="advisor-top">
+            <div>
+              <h2 id="advisor-heading">Najpametnija ruta</h2>
+              <p id="advisor-reason" class="advisor-reason"></p>
+            </div>
+            <div class="advisor-controls">
+              <fieldset class="segmented" aria-label="Smjer">
+                <legend class="visually-hidden">Smjer</legend>
+                <label><input type="radio" name="adv-dir" value="round" checked><span>Povratno ×2</span></label>
+                <label><input type="radio" name="adv-dir" value="one"><span>1 smjer</span></label>
+              </fieldset>
+              <fieldset class="segmented" aria-label="Stanje prometa">
+                <legend class="visually-hidden">Stanje prometa</legend>
+                <label><input type="radio" name="traffic-mode" value="auto" checked><span>Auto</span></label>
+                <label><input type="radio" name="traffic-mode" value="light"><span>Slobodno</span></label>
+                <label><input type="radio" name="traffic-mode" value="normal"><span>Normalno</span></label>
+                <label><input type="radio" name="traffic-mode" value="heavy"><span>Gužva</span></label>
+              </fieldset>
+            </div>
+          </div>
+          <div id="advisor-routes" class="advisor-routes"></div>
+        </div>
+
+        <!-- Period Charts -->
+        <div class="dashboard-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 id="chart-cost-title">Mjesečni trošak (gorivo + pranje/ostalo)</h2>
+              <span class="panel-meta" id="chart-cost-meta">Zadnjih 6 mjeseci</span>
+            </div>
+            <div id="chart-cost" class="chart-wrap" role="img" aria-label="Graf troškova goriva i održavanja"></div>
+            <div class="chart-legend">
+              <span><i class="legend-dot dot-amber"></i>Gorivo</span>
+              <span><i class="legend-dot dot-teal"></i>Pranje i ostalo</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Trend potrošnje (L/100 km)</h2>
+              <span class="panel-meta" id="chart-trend-meta">Cilj 5,7 L/100</span>
+            </div>
+            <div id="chart-trend" class="chart-wrap" role="img" aria-label="Trend prosječne potrošnje"></div>
+          </div>
+        </div>
+
+        <!-- Expense breakdown + Recent activity -->
+        <div class="dashboard-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Struktura troškova</h2>
+              <span class="panel-meta" id="breakdown-total">0,00 €</span>
+            </div>
+            <div id="cost-breakdown" class="breakdown-wrap"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Zadnje aktivnosti</h2>
+              <button type="button" class="link-btn" data-goto="fuel">Vidi sve troškove</button>
+            </div>
+            <div id="recent-list" class="activity-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: SMART MAP & ROUTES -->
+      <section id="view-map" class="view" aria-labelledby="heading-map" hidden>
+        <header class="view-header">
+          <div>
+            <h1 id="heading-map">Karta i rute</h1>
+            <p class="view-subtitle">Usporedi rute u jednom smjeru ili povratno (odlazak + povratak).</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-ghost" id="btn-toggle-map-privacy">
+              <span id="map-mode-label">Online karta</span>
+            </button>
+            <button type="button" class="btn btn-amber" id="btn-open-route-form">Nova ruta</button>
+          </div>
+        </header>
+
+        <div class="map-layout">
+          <div class="map-stage">
+            <div id="leaflet-map" class="leaflet-map" aria-label="Interaktivna karta ruta"></div>
+            <div id="offline-map" class="offline-map" aria-label="Lokalna privatna karta" hidden></div>
+
+            <div class="map-overlay-bar" id="pick-banner" hidden>
+              <span id="pick-banner-text">Klikni na kartu za početnu točku.</span>
+              <button type="button" id="btn-cancel-pick" class="btn btn-sm btn-ghost">Odustani</button>
+            </div>
+            <div class="map-caption" id="map-caption">
+              Klikni na rutu za usporedbu potrošnje i troška.
+            </div>
+          </div>
+
+          <aside class="route-sidebar" aria-label="Popis i spremanje ruta">
+            <div class="trip-controls">
+              <fieldset class="segmented full" aria-label="Smjer vožnje">
+                <legend class="visually-hidden">Smjer vožnje</legend>
+                <label><input type="radio" name="trip-dir" value="round" checked><span>Povratno ×2</span></label>
+                <label><input type="radio" name="trip-dir" value="to"><span>Odlazak</span></label>
+                <label><input type="radio" name="trip-dir" value="back"><span>Povratak</span></label>
+              </fieldset>
+            </div>
+
+            <div id="route-list" class="route-list"></div>
+
+            <div class="route-log-bar" id="route-log-bar">
+              <div class="route-log-summary" id="route-log-summary"></div>
+              <button type="button" id="btn-log-selected-trip" class="btn btn-amber btn-full">Zabilježi ovu vožnju</button>
+            </div>
+          </aside>
+        </div>
+
+        <div id="route-form-panel" class="panel route-form-panel" hidden>
+          <div class="panel-head">
+            <h2 id="route-form-title">Dodaj novu rutu</h2>
+            <button type="button" id="btn-close-route-form" class="btn btn-ghost btn-sm">Zatvori</button>
+          </div>
+          <form id="route-form" method="POST" novalidate>
+            <input type="hidden" id="route-edit-id" value="">
+            <div class="form-grid">
+              <div class="field">
+                <label for="route-name">Naziv rute <span aria-hidden="true">*</span></label>
+                <input id="route-name" name="name" type="text" required placeholder="npr. Gradom ili Obilaznicom">
+              </div>
+              <div class="field">
+                <label for="route-type">Tip ceste</label>
+                <select id="route-type" name="type">
+                  <option value="city">Grad (stani-kreni)</option>
+                  <option value="bypass">Obilaznica / otvorena cesta</option>
+                  <option value="mixed">Kombinirano</option>
+                  <option value="highway">Autocesta</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="route-from">Polazište</label>
+                <input id="route-from" name="from" type="text" placeholder="npr. Kuća">
+              </div>
+              <div class="field">
+                <label for="route-to">Odredište</label>
+                <input id="route-to" name="to" type="text" placeholder="npr. Odredište">
+              </div>
+              <div class="field">
+                <label for="route-distance">Udaljenost (1 smjer, km) <span aria-hidden="true">*</span></label>
+                <input id="route-distance" name="distanceKm" type="number" step="0.1" min="0.2" max="2000" required inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="route-duration">Trajanje (1 smjer, min) <span aria-hidden="true">*</span></label>
+                <input id="route-duration" name="durationMin" type="number" step="1" min="1" max="1440" required inputmode="numeric">
+              </div>
+            </div>
+            <div class="field">
+              <label for="route-via">Opis / ključne dionice</label>
+              <input id="route-via" name="via" type="text" placeholder="Opcionalno">
+            </div>
+            <div class="form-footer-row">
+              <button type="button" id="btn-pick-on-map" class="btn btn-ghost">Označi točke na karti</button>
+              <div class="spacer"></div>
+              <span id="route-form-status" class="field-hint" aria-live="polite"></span>
+              <button type="submit" class="btn btn-primary">Spremi rutu</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- VIEW 3: FUEL & EXPENSES (CAR WASH, SERVICE, ETC.) -->
+      <section id="view-fuel" class="view" aria-labelledby="heading-fuel" hidden>
+        <header class="view-header">
+          <div>
+            <h1 id="heading-fuel">Točenja i troškovi</h1>
+            <p class="view-subtitle">Gorivo, pranje auta, tekućine, servis i ostalo na jednom mjestu.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-ghost" id="btn-export-csv">Izvezi CSV</button>
+          </div>
+        </header>
+
+        <div class="dashboard-grid fuel-forms-grid">
+          <!-- Smart Refuel Form -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Novo točenje goriva</h2>
+              <span class="panel-meta" id="refuel-auto-hint">Zadnja cijena: 1,70 €/L</span>
+            </div>
+            <form id="refuel-form" method="POST" novalidate>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="refuel-date">Datum <span aria-hidden="true">*</span></label>
+                  <input id="refuel-date" name="date" type="date" required>
+                </div>
+                <div class="field">
+                  <label for="refuel-price">Cijena (€/L) <span aria-hidden="true">*</span></label>
+                  <input id="refuel-price" name="pricePerLiter" type="number" step="0.001" min="0.5" max="5" required inputmode="decimal">
+                </div>
+                <div class="field">
+                  <label for="refuel-liters">Litre (L) <span aria-hidden="true">*</span></label>
+                  <input id="refuel-liters" name="liters" type="number" step="0.01" min="1" max="120" required inputmode="decimal" placeholder="auto">
+                </div>
+                <div class="field">
+                  <label for="refuel-total">Ukupno (€) <span aria-hidden="true">*</span></label>
+                  <input id="refuel-total" name="totalCost" type="number" step="0.01" min="1" max="300" required inputmode="decimal" placeholder="auto">
+                </div>
+                <div class="field">
+                  <label for="refuel-odo">Brojilo (km)</label>
+                  <input id="refuel-odo" name="odometerKm" type="number" step="1" min="0" inputmode="numeric" placeholder="opcionalno">
+                </div>
+                <div class="field">
+                  <label for="refuel-station">Postaja / napomena</label>
+                  <input id="refuel-station" name="station" type="text" placeholder="opcionalno">
+                </div>
+              </div>
+              <label class="checkbox-row">
+                <input id="refuel-full" name="fullTank" type="checkbox" checked>
+                <span>Puni tank (za točan L/100 km)</span>
+              </label>
+              <div class="form-footer-row">
+                <div id="refuel-live-calc" class="live-calc" aria-live="polite"></div>
+                <div class="spacer"></div>
+                <button type="submit" class="btn btn-amber">Spremi točenje</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Car Wash & Other Expenses Form -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Pranje auta i ostali troškovi</h2>
+              <span class="panel-meta" id="wash-total-hint">Pranje ukupno: 0,00 €</span>
+            </div>
+            <div class="quick-chips" role="group" aria-label="Brzi iznosi za pranje auta">
+              <span class="quick-chips-label">Brzo pranje:</span>
+              <button type="button" class="chip-btn" data-quick-wash="3">3 €</button>
+              <button type="button" class="chip-btn" data-quick-wash="5">5 €</button>
+              <button type="button" class="chip-btn" data-quick-wash="8">8 €</button>
+              <button type="button" class="chip-btn" data-quick-wash="10">10 €</button>
+            </div>
+            <form id="expense-form" method="POST" novalidate>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="expense-date">Datum <span aria-hidden="true">*</span></label>
+                  <input id="expense-date" name="date" type="date" required>
+                </div>
+                <div class="field">
+                  <label for="expense-category">Kategorija</label>
+                  <select id="expense-category" name="category">
+                    <option value="wash">Pranje auta</option>
+                    <option value="fluid">Tekućine i aditivi</option>
+                    <option value="service">Održavanje i servis</option>
+                    <option value="parking">Parking i cestarina</option>
+                    <option value="other">Ostalo</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="expense-amount">Iznos (€) <span aria-hidden="true">*</span></label>
+                  <input id="expense-amount" name="amount" type="number" step="0.01" min="0.1" max="10000" required inputmode="decimal" placeholder="npr. 5.00">
+                </div>
+                <div class="field">
+                  <label for="expense-odo">Brojilo (km)</label>
+                  <input id="expense-odo" name="odometerKm" type="number" step="1" min="0" inputmode="numeric" placeholder="opcionalno">
+                </div>
+              </div>
+              <div class="field">
+                <label for="expense-note">Opis / napomena</label>
+                <input id="expense-note" name="note" type="text" placeholder="npr. Samoposlužna praonica, vosak, usisavanje">
+              </div>
+              <div class="form-footer-row">
+                <div class="spacer"></div>
+                <button type="submit" class="btn btn-primary">Spremi trošak</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Filterable Ledger -->
+        <div class="panel">
+          <div class="panel-head ledger-head">
+            <h2>Povijest zapisa</h2>
+            <div class="ledger-filters">
+              <fieldset class="segmented" aria-label="Filtriraj zapise">
+                <legend class="visually-hidden">Tip zapisa</legend>
+                <label><input type="radio" name="log-filter" value="all" checked><span>Sve</span></label>
+                <label><input type="radio" name="log-filter" value="refuel"><span>Gorivo</span></label>
+                <label><input type="radio" name="log-filter" value="expense"><span>Troškovi</span></label>
+                <label><input type="radio" name="log-filter" value="trip"><span>Vožnje</span></label>
+              </fieldset>
+              <select id="log-month-filter" aria-label="Filtriraj po mjesecu">
+                <option value="all">Svi mjeseci</option>
+              </select>
+            </div>
+          </div>
+          <div id="ledger-container" class="ledger-wrap"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SETTINGS & PRIVACY -->
+      <section id="view-settings" class="view" aria-labelledby="heading-settings" hidden>
+        <header class="view-header">
+          <div>
+            <h1 id="heading-settings">Postavke i privatnost</h1>
+            <p class="view-subtitle">Svi podaci u ovom odjeljku spremaju se isključivo enkriptirano na uređaju.</p>
+          </div>
+        </header>
+
+        <div class="settings-grid">
+          <form id="car-form" class="panel" method="POST" novalidate>
+            <h2>Profil vozila</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="car-name">Naziv vozila</label>
+                <input id="car-name" name="name" type="text" placeholder="npr. Moj auto">
+              </div>
+              <div class="field">
+                <label for="car-engine">Oznaka motora / snaga</label>
+                <input id="car-engine" name="engineCode" type="text" placeholder="opcionalno">
+              </div>
+              <div class="field">
+                <label for="car-tank">Kapacitet tanka (L)</label>
+                <input id="car-tank" name="tankLiters" type="number" step="1" min="20" max="150" required>
+              </div>
+              <div class="field">
+                <label for="car-factory">Tvornički prosjek (L/100)</label>
+                <input id="car-factory" name="factoryCombined" type="number" step="0.1" min="2" max="20" required>
+              </div>
+              <div class="field">
+                <label for="car-city">Osnovna potrošnja grad (L/100)</label>
+                <input id="car-city" name="cityL100" type="number" step="0.1" min="3" max="22" required>
+              </div>
+              <div class="field">
+                <label for="car-bypass">Osnovna potrošnja obilaznica (L/100)</label>
+                <input id="car-bypass" name="bypassL100" type="number" step="0.1" min="2.5" max="18" required>
+              </div>
+              <div class="field">
+                <label for="car-price">Referentna cijena goriva (€/L)</label>
+                <input id="car-price" name="lastFuelPrice" type="number" step="0.001" min="0.5" max="5" required>
+              </div>
+              <div class="field">
+                <label for="car-fuel-now">Trenutno u tanku (L)</label>
+                <input id="car-fuel-now" name="estimatedFuelInTank" type="number" step="0.1" min="0" max="150" required>
+              </div>
+            </div>
+            <div class="form-footer-row">
+              <button type="submit" class="btn btn-primary">Spremi profil vozila</button>
+            </div>
+          </form>
+
+          <div class="panel">
+            <h2>Izgled i privatnost</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div>
+                  <strong>Tema aplikacije</strong>
+                  <p>Svijetla za dan, tamna za noćnu vožnju.</p>
+                </div>
+                <select id="setting-theme" aria-label="Tema aplikacije">
+                  <option value="system">Sustav</option>
+                  <option value="light">Svijetla</option>
+                  <option value="dark">Tamna</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Zadano računaj povratno (×2)</strong>
+                  <p>Uključuje odlazak i povratak pri procjeni ruta.</p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-default-round">
+                  <span></span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Samo lokalna karta (0 vanjskih poziva)</strong>
+                  <p>U potpunosti gasi vanjske pločice i rutiranje.</p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-privacy-map">
+                  <span></span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Automatsko zaključavanje</strong>
+                  <p>Briše ključ iz memorije nakon neaktivnosti.</p>
+                </div>
+                <select id="setting-autolock" aria-label="Automatsko zaključavanje">
+                  <option value="2">2 min</option>
+                  <option value="5">5 min</option>
+                  <option value="15">15 min</option>
+                  <option value="0">Ručno</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Zaključaj pri izlasku u pozadinu</strong>
+                  <p>Odmah traži šifru pri povratku u aplikaciju.</p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-lock-hide">
+                  <span></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <form id="password-change-form" class="panel" method="POST" novalidate>
+            <h2>Promjena šifre</h2>
+            <p class="panel-desc">Ponovno enkriptira sve podatke novim AES-GCM-256 ključem.</p>
+            <div class="field">
+              <label for="new-pw-1">Nova šifra</label>
+              <input id="new-pw-1" type="password" autocomplete="new-password" minlength="4" required>
+            </div>
+            <div class="field">
+              <label for="new-pw-2">Potvrdi novu šifru</label>
+              <input id="new-pw-2" type="password" autocomplete="new-password" minlength="4" required>
+            </div>
+            <div class="form-footer-row">
+              <button type="submit" class="btn btn-primary">Promijeni šifru</button>
+            </div>
+          </form>
+
+          <div class="panel">
+            <h2>Profil i sigurnosna kopija</h2>
+            <p class="panel-desc">
+              Uvezi privatni profil vozila i ruta (odmah se enkriptira u trezor) ili preuzmi enkriptiranu kopiju svih podataka.
+            </p>
+            <div class="backup-actions">
+              <button type="button" id="btn-import-profile" class="btn btn-amber">Uvezi lokalni profil (.json)</button>
+              <button type="button" id="btn-export-backup" class="btn btn-ghost">Izvezi enkriptiranu kopiju</button>
+              <button type="button" id="btn-import-backup" class="btn btn-ghost">Uvezi kopiju</button>
+              <input type="file" id="import-profile-file" accept="application/json,.json" hidden>
+              <input type="file" id="import-backup-file" accept="application/json,.json" hidden>
+            </div>
+            <div class="inline-alert inline-alert-neutral">
+              Izvorni kod na GitHubu ne sadrži nikakve podatke o modelu auta, gradu ili rutama. Sve postoji isključivo u tvom enkriptiranom lokalnom trezoru.
+            </div>
+            <div class="danger-zone">
+              <button type="button" id="btn-wipe-all" class="btn btn-danger-outline">Obriši sve lokalne podatke</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Mobilna navigacija">
+      <button type="button" class="bnav-item is-active" data-view="overview" aria-current="page">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Pregled</span>
+      </button>
+      <button type="button" class="bnav-item" data-view="map">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18 3 21V6l6-3 6 3 6-3v15l-6 3-6-3Z"/><path d="M9 3v15M15 6v15"/></svg>
+        <span>Rute</span>
+      </button>
+      <button type="button" class="bnav-item" data-view="fuel">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M2 21h15"/><path d="M15 9h2a2 2 0 0 1 2 2v5a2 2 0 1 0 4 0V9l-3-3"/><path d="M7 7h5v4H7z"/></svg>
+        <span>Troškovi</span>
+      </button>
+      <button type="button" class="bnav-item" data-view="settings">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span>Postavke</span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog id="confirm-dialog" class="modal-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="modal-inner">
+      <h2 id="confirm-title">Potvrdi radnju</h2>
+      <p id="confirm-message">Jesi li siguran?</p>
+      <div class="modal-actions">
+        <button value="cancel" class="btn btn-ghost">Odustani</button>
+        <button value="confirm" id="confirm-ok-btn" class="btn btn-danger">Potvrdi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="./vendor/leaflet.js"></script>
+  <script src="./crypto.js"></script>
+  <script src="./data.js"></script>
+  <script src="./map.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
